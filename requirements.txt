@@ -1,0 +1,6 @@
+# Core Python dependencies for d455_recorder.py and unpack_bag.py.
+# Note: pyrealsense2 is installed per OS (pip on Linux x86_64/Windows,
+# or compiled from librealsense source on macOS / Linux ARM64). See INSTALL.md.
+numpy>=2.0
+pillow>=11.0
+rerun-sdk>=0.44

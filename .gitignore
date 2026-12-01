@@ -1,0 +1,19 @@
+# Upstream librealsense checkout & build outputs
+librealsense/
+
+# Recorded datasets & unpacked outputs
+recordings/
+*_unpacked/
+*.db3
+*.bag
+*.rrd
+
+# Python / virtualenvs
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# macOS
+.DS_Store
