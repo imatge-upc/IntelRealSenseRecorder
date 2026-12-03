@@ -86,10 +86,21 @@ chmod +x scripts/setup_macos.sh
 
 ### Option A: Quick Install via `pip` (x86_64)
 
-1. **Create a virtualenv and install packages:**
+> **Python version note:** `rerun-sdk>=0.44` requires **Python >= 3.11** (recommended: **Python 3.12**). On headless servers where `--show-rerun` / `--save-rrd` is not used, `rerun-sdk` can be omitted.
 
+1. **Create a Conda environment (recommended on GPU/Slurm clusters) or a virtualenv, and install packages:**
+
+   **Using Conda (Python 3.12):**
    ```bash
-   python3 -m venv ~/venvs/depth
+   conda create -n depth python=3.12 -y
+   conda activate depth
+   pip install --upgrade pip
+   pip install -r requirements.txt pyrealsense2
+   ```
+
+   **Or using `venv` (Python 3.11+):**
+   ```bash
+   python3.12 -m venv ~/venvs/depth
    source ~/venvs/depth/bin/activate
    pip install --upgrade pip
    pip install -r requirements.txt pyrealsense2
@@ -156,6 +167,20 @@ chmod +x scripts/setup_macos.sh
    sudo cp librealsense/config/99-realsense-libusb.rules /etc/udev/rules.d/
    sudo udevadm control --reload-rules && sudo udevadm trigger
    ```
+
+### Option C: Separate Conda Environment for SAM 3 Cluster Labeling
+
+Official `sam3` (`facebookresearch/sam3`) strictly requires `numpy<2,>=1.26`, which conflicts with `requirements.txt` (`numpy>=2.0`). Keep it in its own Conda environment—`label_heads_sam3.py` has **no `pyrealsense2` or `rerun-sdk` dependency**:
+
+```bash
+conda create -n sam3 python=3.12 -y
+conda activate sam3
+pip install "numpy>=1.26,<2" "opencv-python>=4.10,<4.12" pillow torch torchvision
+# Install official sam3 (or ultralytics) inside this env:
+# pip install git+https://github.com/facebookresearch/sam3.git
+```
+
+*(If you also want to run `unpack_bag.py` inside `sam3`, install `pyrealsense2` while keeping NumPy pinned: `pip install "numpy>=1.26,<2" pyrealsense2`.)*
 
 ---
 
