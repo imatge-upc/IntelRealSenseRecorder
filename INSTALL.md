@@ -106,7 +106,9 @@ chmod +x scripts/setup_macos.sh
    pip install -r requirements.txt pyrealsense2
    ```
 
-2. **Install RealSense `udev` rules (allows camera access without `sudo`):**
+2. **Install RealSense `udev` rules *(optional — only needed if plugging a physical camera into this machine via USB)*:**
+
+   > Skip this step on remote/Slurm servers without `sudo`—processing recorded `.db3`/`.bag` files (`unpack_bag.py`, `calibrate_floor.py`, `track_heads.py`, `label_heads_sam3.py`) requires no `sudo`.
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/realsenseai/librealsense/v2.59.2/config/99-realsense-libusb.rules \
@@ -120,6 +122,7 @@ chmod +x scripts/setup_macos.sh
 
 1. **Install build prerequisites:**
 
+   If you have `sudo` access:
    ```bash
    sudo apt-get update
    sudo apt-get install -y \
@@ -127,7 +130,15 @@ chmod +x scripts/setup_macos.sh
      libusb-1.0-0-dev libudev-dev python3-venv python3-dev
    ```
 
-2. **Create a virtualenv and install Python dependencies:**
+   If you do **not** have `sudo` access (e.g., on a Slurm cluster), install the build tools inside a Conda environment via `conda-forge` (and skip creating the separate `venv` in step 2):
+   ```bash
+   conda create -n depth python=3.12 -y
+   conda activate depth
+   conda install -c conda-forge cmake pkg-config libusb openssl cxx-compiler -y
+   pip install -r requirements.txt
+   ```
+
+2. **Create a virtualenv and install Python dependencies *(if not using Conda above)*:**
 
    ```bash
    python3 -m venv ~/venvs/depth
@@ -152,8 +163,8 @@ chmod +x scripts/setup_macos.sh
      -DENABLE_STATS=OFF \
      -DPYTHON_EXECUTABLE="$(which python)" \
      -DPYTHON_INSTALL_DIR="$SITE_PACKAGES/pyrealsense2" \
-     -DCMAKE_INSTALL_PREFIX="$VIRTUAL_ENV" \
-     -DCMAKE_INSTALL_RPATH="$VIRTUAL_ENV/lib"
+     -DCMAKE_INSTALL_PREFIX="${VIRTUAL_ENV:-$CONDA_PREFIX}" \
+     -DCMAKE_INSTALL_RPATH="${VIRTUAL_ENV:-$CONDA_PREFIX}/lib"
 
    cmake --build librealsense/build -j "$(nproc)"
    cmake --install librealsense/build
@@ -161,7 +172,7 @@ chmod +x scripts/setup_macos.sh
 
    *(Note: `-DFORCE_RSUSB_BACKEND=ON` avoids needing kernel-module patches on modern Linux kernels; omit it if you intentionally use patched V4L2 kernel modules.)*
 
-4. **Install `udev` rules** from `librealsense/config/99-realsense-libusb.rules`:
+4. **Install `udev` rules *(optional — only needed if attaching a physical camera via USB; skip on servers without `sudo`)*** from `librealsense/config/99-realsense-libusb.rules`:
 
    ```bash
    sudo cp librealsense/config/99-realsense-libusb.rules /etc/udev/rules.d/
