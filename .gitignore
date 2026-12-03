@@ -15,5 +15,10 @@ __pycache__/
 .venv/
 venv/
 
+# Model weights & calibration backups
+*.pt
+*.onnx
+*.bin
+
 # macOS
 .DS_Store

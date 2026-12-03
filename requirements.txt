@@ -4,3 +4,6 @@
 numpy>=2.0
 pillow>=11.0
 rerun-sdk>=0.44
+opencv-python>=4.10
+# Optional (required for --detector rgb-pose / rgb-yolo / depth-yolo in track_heads.py):
+ultralytics>=8.3

@@ -6,6 +6,9 @@ Cross-platform Python tools (**macOS**, **Linux**, and **Windows**) for position
 
 - [`d455_recorder.py`](./d455_recorder.py) — Live Rerun viewer for mounting/orientation checks, interactive `.db3`/`.bag` recording, and playback viewer.
 - [`unpack_bag.py`](./unpack_bag.py) — Extracts `.db3`/`.bag` recordings into aligned RGB frames, lossless 16-bit depth PNGs, `frames.csv`, `imu.csv`, and `metadata.json`.
+- [`calibrate_floor.py`](./calibrate_floor.py) — Computes exact camera height, floor plane, wall-aligned yaw, background depth map, and world-leveling pose from RGB ArUco markers, temporal-median Depth RANSAC, and IMU gravity.
+- [`track_heads.py`](./track_heads.py) & [`head_detectors.py`](./head_detectors.py) — Detects and tracks people's head tops using pluggable 2D detectors (`rgb-pose`, `rgb-yolo`, `depth-yolo`) + depth lifting (or `bev` depth-only), exporting trajectories to CSV and Rerun.
+- [`calibrate_d455_onchip.py`](./calibrate_d455_onchip.py) — Runs D455f hardware On-Chip Calibration (OCC) and Tare Calibration to correct stereo depth tilt/scale drift.
 - [`INSTALL.md`](./INSTALL.md) — Step-by-step installation & compilation instructions for **macOS**, **Linux**, and **Windows**.
 - [`requirements.txt`](./requirements.txt) — Pure-Python dependencies (`numpy`, `pillow`, `rerun-sdk`).
 - [`scripts/setup_macos.sh`](./scripts/setup_macos.sh) — Automated macOS build script for `librealsense` `v2.59.2` + `pyrealsense2`.
@@ -181,3 +184,65 @@ y = (v - intr["ppy"]) * z / intr["fy"]
 pts_cam = np.stack([x, y, z], axis=-1)
 pts_world = pts_cam @ R.T  # Leveled: +Y down, +Z horizontal forward
 ```
+
+---
+
+## `calibrate_floor.py` Reference (Camera Height & Floor Pose)
+
+Calibrates the exact vertical optical height (`--height`) and floor-aligned `world_from_camera` transform from a short empty-room recording (`.db3`/`.bag` or an unpacked directory) using **4×4 ArUco markers** (default `267 mm`), **temporal-median depth RANSAC**, and **IMU gravity**:
+
+```bash
+python calibrate_floor.py recordings/<empty_floor>.db3 --save-debug-image debug_aruco.png
+```
+
+Key options:
+- `--aruco-dict` (`4x4_50`, `4x4_100`, `4x4_250`, `4x4_1000`; default `4x4_50`) and `--marker-size-mm` (default `267.0`).
+- `--floor-ids` / `--wall-ids`: optional explicit marker IDs (auto-classified from gravity when omitted).
+- `--method {auto,aruco,depth,imu}` (default `auto`: uses ArUco floor markers when ≥ 2 are detected so stereo depth tilt bias doesn't skew far objects, else falls back to the depth plane).
+- `--portrait` / `--rotate`: rotate the `--show-rerun` preview upright for vertical mounts.
+- `--show-rerun`: opens Rerun with the leveled floor grid (`Y = 0`), median depth cloud, and detected ArUco markers.
+
+By default, `calibrate_floor.py` also saves `<calibration_stem>_bg_depth.png` (a 16-bit median background depth map of the empty scene).
+
+---
+
+## `calibrate_d455_onchip.py` Reference (Hardware Stereo Calibration)
+
+If `calibrate_floor.py` shows a large angle or distance gap between RGB ArUco markers and Depth, recalibrate the D455f's internal stereo table once (requires `sudo` on macOS):
+
+```bash
+# 1. On-Chip Calibration (point camera at a textured flat floor/wall, 1-3 m away)
+sudo python calibrate_d455_onchip.py occ
+
+# 2. Tare Calibration (point camera perpendicular to a flat wall at known tape-measured distance)
+sudo python calibrate_d455_onchip.py tare --distance-mm 2000
+```
+
+---
+
+## `track_heads.py` & `head_detectors.py` Reference (Head-Top Tracking)
+
+Detects 2D heads (using `rgb-pose` today, or your custom depth-only YOLO model via `depth-yolo`), lifts each head into the calibrated floor-level coordinate frame (`floor_calibration.json`), and tracks `(x, z)` trajectories with a 2D Kalman filter + Hungarian assignment:
+
+```bash
+# 1. Calibrate on an empty recording (exports calibration JSON + background depth PNG)
+python calibrate_floor.py recordings/<empty_floor>.db3 -o recordings/floor_calibration.json
+
+# 2. Track head tops using the RGB YOLO-pose head detector + depth lifting
+python track_heads.py recordings/<people>.db3 -c recordings/floor_calibration.json --detector rgb-pose --show-rerun --portrait
+
+# 3. Export upright depth PNGs + auto-labeled YOLO head boxes to help train your depth-only model
+python track_heads.py recordings/<people>.db3 -c recordings/floor_calibration.json --portrait --export-yolo-dataset datasets/heads_depth
+
+# 4. Once your depth-only YOLOv26 head model is trained, swap in one flag (no code changes needed):
+python track_heads.py recordings/<people>.db3 -c recordings/floor_calibration.json --detector depth-yolo --weights path/to/yolo26_depth_heads.pt --portrait --show-rerun
+```
+
+Detector backends (`--detector`):
+- `rgb-pose` *(default)*: Runs `yolo26n-pose.pt` on RGB frames and extracts head boxes from facial keypoints/crown.
+- `rgb-yolo`: Runs a custom RGB head-box YOLO model (`--weights`).
+- `depth-yolo`: Runs your custom depth-only YOLO head-box model (`--weights`, preprocessing in `YoloBoxHeadDetector.preprocess_depth()` inside [`head_detectors.py`](./head_detectors.py)).
+- `bev`: Depth-only Bird's-Eye-View local-maxima detector (no neural network).
+
+Outputs `<recording>_tracks.csv` (`frame_idx, timestamp_ms, rel_time_s, track_id, x_m, z_m, height_m, vx_m_s, vz_m_s, confirmed`) and optional Rerun visualization (`--show-rerun` or `--save-rrd`).
+
