@@ -246,3 +246,38 @@ Detector backends (`--detector`):
 
 Outputs `<recording>_tracks.csv` (`frame_idx, timestamp_ms, rel_time_s, track_id, x_m, z_m, height_m, vx_m_s, vz_m_s, confirmed`) and optional Rerun visualization (`--show-rerun` or `--save-rrd`).
 
+---
+
+## SAM 3 Auto-Labeling on a Slurm GPU Cluster (`label_heads_sam3.py`)
+
+Generates tight YOLO head bounding-box labels (`0 cx cy w h`) by running SAM 3 (`"human head"`) on aligned RGB chunks and validating every mask in 3D using the aligned 16-bit depth + `floor_calibration.json` (valid depth coverage `>= 40%`, physical size `0.10–0.42 m`, height above floor `0.65–2.15 m`). The cluster script has **no `pyrealsense2` dependency**.
+
+```bash
+# 1. Unpack the recording locally (use --rgb-format jpg to keep cluster transfers small)
+python unpack_bag.py recordings/<people>.db3 --rgb-format jpg -o recordings/<people>_unpacked
+
+# 2. Copy unpacked frames, calibration, and scripts to your Slurm cluster
+rsync -avP recordings/<people>_unpacked recordings/floor_calibration.json label_heads_sam3.py scripts/run_sam3_slurm.sbatch cluster:~/realsense/
+
+# 3. On the cluster login node (once): install dependencies & pre-download weights
+pip install ultralytics opencv-python numpy pillow torch torchvision
+huggingface-cli login   # after requesting access to facebook/sam3
+hf download facebook/sam3 sam3.pt --local-dir ./weights
+
+# 4. Submit a 4-GPU Slurm array job (chunks split automatically via --slurm-array)
+mkdir -p logs
+sbatch --export=ALL,UNPACKED_DIR=recordings/<people>_unpacked,CALIB_JSON=recordings/floor_calibration.json,WEIGHTS=weights/sam3.pt,OUT_DIR=datasets/heads_sam3 scripts/run_sam3_slurm.sbatch
+```
+
+Single-GPU direct CLI invocation (either `--backend ultralytics` or official `--backend meta`):
+
+```bash
+python label_heads_sam3.py recordings/<people>_unpacked \
+  -c recordings/floor_calibration.json \
+  -o datasets/heads_sam3 \
+  --portrait --weights weights/sam3.pt --chunk-size 200 --qa-every 30
+```
+
+Outputs `images/` (upright depth PNGs matching `YoloBoxHeadDetector`), `labels/` (YOLO `.txt`), `classes.txt`, `dataset.yaml`, `qa_overlays/` (side-by-side RGB + Turbo depth showing kept green boxes and depth-rejected red boxes), and `stats/worker_*.json`. Inspect `qa_overlays/` before training your depth-only YOLOv26 head model, then plug the trained weights into `track_heads.py --detector depth-yolo --weights <yolo26_heads.pt>`.
+
+
