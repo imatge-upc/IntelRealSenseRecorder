@@ -37,10 +37,11 @@ chmod +x scripts/setup_macos.sh
    pip install -r requirements.txt
    ```
 
-3. **Clone `librealsense` v2.59.2:**
+3. **Clone `librealsense` v2.59.2 and apply the Tare calibration patch** *(fixes Clang/LLVM UB that triggers `response -7 = HW not ready`)*:
 
    ```bash
    git clone --branch v2.59.2 --depth 1 https://github.com/realsenseai/librealsense.git
+   git -C librealsense apply ../patches/librealsense-tare-param4-ub.patch
    ```
 
 4. **Configure, build, and install into the virtualenv:**
@@ -147,10 +148,11 @@ chmod +x scripts/setup_macos.sh
    pip install -r requirements.txt
    ```
 
-3. **Clone, build, and install `librealsense` v2.59.2:**
+3. **Clone, patch, build, and install `librealsense` v2.59.2:**
 
    ```bash
    git clone --branch v2.59.2 --depth 1 https://github.com/realsenseai/librealsense.git
+   git -C librealsense apply ../patches/librealsense-tare-param4-ub.patch
    SITE_PACKAGES=$(python -c 'import sysconfig; print(sysconfig.get_path("platlib"))')
 
    cmake -S librealsense -B librealsense/build \
@@ -226,10 +228,11 @@ No administrator privileges are needed on Windows for standard USB access.
    pip install -r requirements.txt
    ```
 
-3. **Clone, configure, build, and install `librealsense` v2.59.2:**
+3. **Clone, patch, configure, build, and install `librealsense` v2.59.2:**
 
    ```powershell
    git clone --branch v2.59.2 --depth 1 https://github.com/realsenseai/librealsense.git
+   git -C librealsense apply ..\patches\librealsense-tare-param4-ub.patch
    $SitePackages = python -c "import sysconfig; print(sysconfig.get_path('platlib'))"
    $PythonExe = (Get-Command python).Source
 

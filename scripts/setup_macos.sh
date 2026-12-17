@@ -45,6 +45,16 @@ if [[ ! -d "$LRS_DIR/.git" ]]; then
     https://github.com/realsenseai/librealsense.git "$LRS_DIR"
 fi
 
+PATCH_FILE="$REPO_ROOT/patches/librealsense-tare-param4-ub.patch"
+if [[ -f "$PATCH_FILE" ]]; then
+  if git -C "$LRS_DIR" apply --reverse --check "$PATCH_FILE" >/dev/null 2>&1; then
+    echo "==> Tare param4 patch already applied in $LRS_DIR."
+  else
+    echo "==> Applying $PATCH_FILE to $LRS_DIR..."
+    git -C "$LRS_DIR" apply "$PATCH_FILE"
+  fi
+fi
+
 SITE_PACKAGES="$("$VENV_DIR/bin/python" -c 'import sysconfig; print(sysconfig.get_path("platlib"))')"
 BREW_PREFIX="$(brew --prefix)"
 NCPU="$(sysctl -n hw.ncpu)"
