@@ -144,6 +144,7 @@ python unpack_bag.py recordings/<file>.db3
 | `--jpg-quality` | `95` | JPEG quality when `--rgb-format jpg` is used. |
 | `--stride` | `1` | Save every Nth video frameset (all IMU samples are still exported). |
 | `--max-frames` | `None` | Optional cap on the number of video framesets to export. |
+| `--depth-disparity-alpha` | `0.0` | Inverse-depth Tare correction alpha in 1/m (`Z_new = Z_old / (1 + alpha * Z_old)`) to rescue pre-Tare recordings (logged to `metadata.json` when non-zero). |
 | `--overwrite` | `False` | Allow writing into an existing non-empty output directory. |
 
 ### Output Directory Layout
@@ -208,14 +209,43 @@ By default, `calibrate_floor.py` also saves `<calibration_stem>_bg_depth.png` (a
 
 ## `calibrate_d455_onchip.py` Reference (Hardware Stereo Calibration)
 
-If `calibrate_floor.py` shows a large angle or distance gap between RGB ArUco markers and Depth, recalibrate the D455f's internal stereo table once (requires `sudo` on macOS):
+If `calibrate_floor.py` shows a large angle or distance gap between RGB ArUco markers and Depth (or people tilt toward the camera in 3D point clouds), recalibrate the D455f's internal stereo table once (requires `sudo` on macOS for live USB access; automatically backs up the previous 512-byte table to `./d455_calib_backup.bin`):
 
 ```bash
-# 1. On-Chip Calibration (point camera at a textured flat floor/wall, 1-3 m away)
+# 1. On-Chip Calibration (point camera at a textured flat floor/wall, 1-3 m away; --scan 0 intrinsic, 1 extrinsic)
 sudo python calibrate_d455_onchip.py occ
 
-# 2. Tare Calibration (point camera perpendicular to a flat wall at known tape-measured distance)
-sudo python calibrate_d455_onchip.py tare --distance-mm 2000
+# 2. Tare Calibration (point camera perpendicular to a flat wall ~1.0-1.5 m away at tape-measured distance)
+sudo python calibrate_d455_onchip.py tare --distance-mm 1200
+
+# Fallback if on-chip 256x144 Tare fails: run host-assisted Tare (1280x720 @ 30 fps)
+sudo python calibrate_d455_onchip.py tare --distance-mm 1200 --host-assist
+
+# Restore factory calibration if needed
+sudo python calibrate_d455_onchip.py reset
+```
+
+Useful `occ` / `tare` options:
+- `--host-assist`: Uses `1280×720 @ 30 fps` + `process_calibration_frame` instead of `256×144` on-chip mode.
+- `--no-preset`: Keeps the current visual preset instead of switching to High Accuracy.
+- `--data-sampling {0,1}`: `0` = polling *(default)*, `1` = interrupt.
+- `--hw-reset`: Performs a USB hardware reset before opening the calibration pipeline.
+- `--scan {0,1}` *(for `occ`)*: `0` = intrinsic *(default)*, `1` = extrinsic.
+- `--backup`, `--apply`, `--serial`: Custom backup `.bin` path, auto-flash without prompt, or target camera serial number.
+
+### Correcting Pre-Tare Recordings (`dump-table` & `compute-alpha`)
+
+Existing `.db3`/`.bag` recordings made before Tare calibration can be corrected during unpacking using the inverse-depth disparity shift between the pre-Tare backup `.bin` and the post-Tare calibration table:
+
+```bash
+# 1. Dump the active post-Tare 512-byte calibration table from the camera
+sudo python calibrate_d455_onchip.py dump-table -o d455_calib_post_tare.bin
+
+# 2. Compute exact --depth-disparity-alpha from old vs. new tables (or --pre-tare-mm / --target-mm)
+python calibrate_d455_onchip.py compute-alpha --old d455_calib_backup.bin --new d455_calib_post_tare.bin
+
+# 3. Unpack old recordings with the reported alpha
+python unpack_bag.py recordings/<old_recording>.db3 --depth-disparity-alpha <ALPHA> -o recordings/<old_recording>_corrected
 ```
 
 ---

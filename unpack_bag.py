@@ -38,6 +38,23 @@ def save_depth_png16(depth_u16: np.ndarray, path: Path) -> None:
     img.save(path, format="PNG")
 
 
+def correct_depth_disparity(
+    depth_u16: np.ndarray, depth_scale: float, alpha: float
+) -> np.ndarray:
+    """Apply inverse-depth Tare correction: Z_new = Z_old / (1 + alpha * Z_old)."""
+    if alpha == 0.0:
+        return depth_u16
+    scale = float(depth_scale)
+    z_m = depth_u16.astype(np.float32) * scale
+    denom = 1.0 + float(alpha) * z_m
+    valid = (depth_u16 > 0) & (denom > 1e-4)
+    out = np.zeros_like(depth_u16, dtype=np.uint16)
+    if np.any(valid):
+        z_corr_m = z_m[valid] / denom[valid]
+        out[valid] = np.clip(np.rint(z_corr_m / scale), 1.0, 65535.0).astype(np.uint16)
+    return out
+
+
 def intrinsics_to_dict(intr: rs.intrinsics) -> dict[str, Any]:
     return {
         "width": int(intr.width),
@@ -192,8 +209,11 @@ def unpack_bag(args: argparse.Namespace) -> int:
         align = rs.align(rs.stream.depth)
 
     metadata, has_color, has_depth = _extract_metadata(profile, args.align_to)
+    depth_scale = float(metadata.get("depth_scale_meters_per_unit", 0.001))
     duration_s = playback.get_duration().total_seconds()
     print(f"Unpacking {bag_path} ({duration_s:.2f} s) -> {out_dir} (align_to={args.align_to})")
+    if args.depth_disparity_alpha != 0.0:
+        print(f"Applying inverse-depth disparity correction: alpha={args.depth_disparity_alpha:+.6f} 1/m")
 
     t0_ms: float | None = None
     seen_motion: set[tuple[str, int]] = set()
@@ -330,8 +350,13 @@ def unpack_bag(args: argparse.Namespace) -> int:
                         t0_ms = depth_ts_ms
                     depth_name = f"{saved_frames:06d}.png"
                     depth_rel = f"depth/{depth_name}"
+                    depth_raw = np.array(depth_frame.get_data(), copy=True)
+                    if args.depth_disparity_alpha != 0.0:
+                        depth_raw = correct_depth_disparity(
+                            depth_raw, depth_scale, float(args.depth_disparity_alpha)
+                        )
                     save_depth_png16(
-                        np.asanyarray(depth_frame.get_data()),
+                        depth_raw,
                         depth_dir / depth_name,
                     )
 
@@ -369,6 +394,8 @@ def unpack_bag(args: argparse.Namespace) -> int:
     metadata["saved_video_frames"] = saved_frames
     metadata["saved_imu_samples"] = saved_imu
     metadata["t0_ms"] = t0_ms
+    if args.depth_disparity_alpha != 0.0:
+        metadata["depth_disparity_alpha"] = float(args.depth_disparity_alpha)
     if accel_count > 0:
         mean_accel = accel_sum / float(accel_count)
         pitch_deg, roll_deg = compute_pitch_roll_deg(
@@ -434,6 +461,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Optional cap on the number of video framesets to export.",
+    )
+    parser.add_argument(
+        "--depth-disparity-alpha",
+        type=float,
+        default=0.0,
+        help="Inverse-depth Tare correction alpha in 1/m: Z_new = Z_old / (1 + alpha * Z_old). Positive alpha pulls overly-far depths closer (default: 0.0).",
     )
     parser.add_argument(
         "--overwrite",
